@@ -7,23 +7,30 @@
 # frontend/dist/
 # staticfiles/
 # *.log
+
 # Python
 __pycache__/
-*.pyc
+*.py[cod]
+.venv/
 venv/
 env/
-.venv/
 
 # Django
 db.sqlite3
+staticfiles/
+
+# Environment variables
 .env
+.env.*
+!.env.example
 
 # React / Node
 node_modules/
+frontend/dist/
 dist/
 
 # IDE
 .vscode/
 
-# Environment variables
-.env.*
+# Logs
+*.log
