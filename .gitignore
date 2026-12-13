@@ -1,0 +1,29 @@
+# __pycache__/
+# *.py[cod]
+# .venv/
+# venv/
+# .env
+# node_modules/
+# frontend/dist/
+# staticfiles/
+# *.log
+# Python
+__pycache__/
+*.pyc
+venv/
+env/
+.venv/
+
+# Django
+db.sqlite3
+.env
+
+# React / Node
+node_modules/
+dist/
+
+# IDE
+.vscode/
+
+# Environment variables
+.env.*
