@@ -4,7 +4,7 @@ import "./styles.css";
 
 const API = import.meta.env.VITE_API_BASE_URL || "";
 const GREETING =
-  "Hi, I’m Chatvocate. Ask about a section or a term in the IPC PDF, and I’ll look it up for you.";
+  "Hi, I’m Chatvocate. Ask about a section or a term in the IPC and I’ll look it up for you.";
 const STARTERS = ["What is Section 302?", "Explain the right of private defence", "What does theft mean in the IPC?"];
 
 function makeSessionId() {
@@ -38,6 +38,8 @@ function Icon({ name, size = 18 }) {
     book: <><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H20M8 7h8M8 10h7"/></>,
     info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></>,
     send: <><path d="m21 3-7.2 18-3.7-7.1L3 10.2 21 3Z"/><path d="M10.1 13.9 21 3"/></>,
+    add: <path d="M12 5v14M5 12h14"/>,
+    menu: <><path d="M4 6h16M4 12h16M4 18h16"/></>,
     trash: <><path d="M4 7h16M10 11v6M14 11v6M6 7l1 14h10l1-14M9 7V4h6v3"/></>,
     x: <><path d="m18 6-12 12M6 6l12 12"/></>,
     arrow: <><path d="M5 12h14M13 6l6 6-6 6"/></>,
@@ -162,8 +164,10 @@ function App() {
   const [pending, setPending] = useState(false);
   const [apiDown, setApiDown] = useState(false);
   const [showSections, setShowSections] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
+  const hasConversation = messages.some((message) => message.role === "user");
 
   useEffect(() => {
     let live = true;
@@ -254,43 +258,140 @@ function App() {
     setSessionId(next);
     setInput("");
     setApiDown(false);
+    setSidebarOpen(false);
     inputRef.current?.focus();
   }
 
   function askSection(number) {
     setShowSections(false);
+    setSidebarOpen(false);
     sendMessage(`Explain Section ${number}`);
+  }
+
+  function openSections() {
+    setShowSections(true);
+    setSidebarOpen(false);
   }
 
   return (
     <div className="app-shell">
-      <header className="topbar">
-        <a className="brand" href="#top" aria-label="Chatvocate home">
-          <AppMark />
-          <span><strong>Chatvocate</strong><small>IPC document</small></span>
-        </a>
-        <div className="topbar-right">
-          <button className="nav-button" onClick={() => setShowSections(true)}><Icon name="book" size={17} />IPC sections</button>
-          <button className="new-chat-button" onClick={startNewChat}><Icon name="trash" size={16} />Clear chat</button>
+      <button
+        className={`sidebar-backdrop ${sidebarOpen ? "is-visible" : ""}`}
+        aria-label="Close navigation"
+        tabIndex={sidebarOpen ? 0 : -1}
+        onClick={() => setSidebarOpen(false)}
+      />
+
+      <aside className={`app-sidebar ${sidebarOpen ? "sidebar-open" : ""}`} aria-label="Main navigation">
+        <div className="sidebar-top">
+          <a className="brand" href="#top" aria-label="Chatvocate home">
+            <AppMark />
+            <span><strong>Chatvocate</strong><small>IPC PDF assistant</small></span>
+          </a>
+          <button className="icon-button sidebar-close" onClick={() => setSidebarOpen(false)} aria-label="Close navigation">
+            <Icon name="x" size={19} />
+          </button>
         </div>
-      </header>
 
-      <main id="top" className="main-layout">
-        <section className="chat-panel" aria-label="Chat with Chatvocate">
-          <div className="chat-panel-heading">
-            <div><h1>What would you like to find?</h1><p className="panel-subtitle">Ask about a section or a phrase in the IPC PDF.</p></div>
-            <button className="mobile-sections" onClick={() => setShowSections(true)}><Icon name="book" size={17} /> Sections</button>
+        <button className="sidebar-new-chat" onClick={startNewChat}>
+          <Icon name="add" size={18} />
+          <span>New chat</span>
+        </button>
+
+        <nav className="sidebar-nav" aria-label="Workspace">
+          <div className="sidebar-label">Workspace</div>
+          <button className="sidebar-nav-item is-active" onClick={openSections}>
+            <Icon name="book" size={18} />
+            <span>IPC sections</span>
+            <Icon name="arrow" size={15} />
+          </button>
+          <div className="sidebar-divider" />
+          <div className="sidebar-label">Current assistant</div>
+          <div className="sidebar-context">
+            <span className="sidebar-context-mark"><Icon name="shield" size={17} /></span>
+            <span><strong>Chatvocate</strong><small>Answers from the supplied PDF</small></span>
           </div>
+        </nav>
 
-          {apiDown && <div className="api-notice"><span className="api-dot" />The chat API is offline. Start Django at <code>127.0.0.1:8000</code> to search the document.</div>}
+        <div className="sidebar-bottom">
+          <span className="sidebar-bottom-mark"><Icon name="book" size={15} /></span>
+          <span>Indian Penal Code reference</span>
+        </div>
+      </aside>
 
-          <div className="conversation" ref={scrollRef}>
-            {messages.map((message) => <Message message={message} key={message.id} />)}
-            {pending && <div className="message-row message-assistant"><AppMark small /><div className="typing-indicator"><i /><i /><i /><span>Searching the IPC text…</span></div></div>}
+      <div className="app-main">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button className="mobile-menu icon-button" onClick={() => setSidebarOpen(true)} aria-label="Open navigation">
+              <Icon name="menu" size={20} />
+            </button>
+            <div className="topbar-heading">
+              <span className="topbar-eyebrow">DOCUMENT WORKSPACE</span>
+              <strong>Indian Penal Code</strong>
+            </div>
           </div>
+          <div className="topbar-right">
+            <button className="topbar-action sections-action" onClick={openSections}>
+              <Icon name="book" size={17} /><span>IPC sections</span>
+            </button>
+            <button className="topbar-action clear-action" onClick={startNewChat}>
+              <Icon name="trash" size={16} /><span>Clear chat</span>
+            </button>
+          </div>
+        </header>
+
+        <main id="top" className={`workspace ${hasConversation ? "workspace-chatting" : "workspace-welcome"}`}>
+          {apiDown && (
+            <div className="api-notice" role="status">
+              <span className="api-dot" />
+              <span>The chat API is offline. Start Django at <code>127.0.0.1:8000</code> to search the document.</span>
+            </div>
+          )}
+
+          {!hasConversation ? (
+            <section className="welcome-panel" aria-label="Start a conversation">
+              <div className="welcome-heading">
+                <div className="welcome-kicker"><span /> GROUNDED IN YOUR DOCUMENT</div>
+                <h1>All your IPC essentials, at your fingertips<br /><em></em></h1>
+                <p>Ask about a section or a phrase. Chatvocate will look for the answer in the document you supplied.</p>
+              </div>
+
+              <div className="welcome-greeting">
+                <AppMark small />
+                <p>{GREETING}</p>
+              </div>
+
+              <div className="suggestion-area">
+                <div className="suggestion-heading">
+                  <h2>Start with a question</h2>
+                  <span>Suggested prompts</span>
+                </div>
+                <div className="starter-prompts">
+                  {STARTERS.map((prompt, index) => (
+                    <button className="starter-card" key={prompt} onClick={() => sendMessage(prompt)}>
+                      <span className="starter-card-icon"><Icon name={["book", "shield", "search"][index]} size={18} /></span>
+                      <span className="starter-card-text">{prompt}</span>
+                      <Icon name="arrow" size={16} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+          ) : (
+            <section className="chat-stage" aria-label="Chat with Chatvocate">
+              <div className="conversation" ref={scrollRef}>
+                {messages.map((message) => <Message message={message} key={message.id} />)}
+                {pending && (
+                  <div className="message-row message-assistant">
+                    <AppMark small />
+                    <div className="typing-indicator"><i /><i /><i /><span>Searching the IPC text…</span></div>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
 
           <div className="composer-area">
-            {messages.length <= 1 && <div className="starter-prompts">{STARTERS.map((prompt) => <button key={prompt} onClick={() => sendMessage(prompt)}>{prompt}<Icon name="arrow" size={14} /></button>)}</div>}
             <form className="composer" onSubmit={(event) => { event.preventDefault(); sendMessage(); }}>
               <textarea
                 ref={inputRef}
@@ -298,19 +399,26 @@ function App() {
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
                 onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }}
-                placeholder="Ask about a section or term…"
+                placeholder="Ask about a section or term in the IPC PDF…"
                 aria-label="Your question"
                 disabled={pending}
               />
-              <button className="send-button" aria-label="Send message" type="submit" disabled={!input.trim() || pending}><Icon name="send" size={18} /></button>
+              <button className="send-button" aria-label="Send message" type="submit" disabled={!input.trim() || pending}>
+                <Icon name="send" size={18} />
+              </button>
             </form>
-            <div className="composer-footnote"><span>Answers use the supplied PDF</span><span>Enter to send · Shift + Enter for a new line</span></div>
+            <div className="composer-footnote">
+              <span><Icon name="shield" size={13} /> Answers use the supplied PDF</span>
+              <span>Enter to send <i /> Shift + Enter for a new line</span>
+            </div>
           </div>
-        </section>
+        </main>
 
-      </main>
+        <footer className="page-footer">
+          <span>Chatvocate</span><i />A document-based IPC reference assistant<i /><span>Source: supplied PDF</span>
+        </footer>
+      </div>
 
-      <footer className="page-footer"><span>Chatvocate</span><i />A document-based IPC reference assistant<i /><span>Source: supplied PDF</span></footer>
       {showSections && <SectionsDialog onClose={() => setShowSections(false)} onChoose={askSection} />}
     </div>
   );
