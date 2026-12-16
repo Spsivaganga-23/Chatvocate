@@ -237,11 +237,14 @@ function App() {
       }
       setMessages((current) => [...current, reply]);
     } catch (error) {
-      setApiDown(true);
+      const connectionError = error instanceof TypeError;
+      setApiDown(connectionError);
       setMessages((current) => [...current, {
         id: `error-${Date.now()}`,
         role: "assistant",
-        content: `${error.message || "Chatvocate couldn't reach the API."} Make sure the Django server is running, then try again.`,
+        content: connectionError
+          ? `${error.message || "Chatvocate couldn't reach the API."} Make sure the Django server is running, then try again.`
+          : (error.message || "Chatvocate could not process that request."),
         sources: [],
       }]);
     } finally {

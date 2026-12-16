@@ -1,4 +1,5 @@
 import json
+import os
 import re
 import uuid
 
@@ -6,7 +7,7 @@ from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .assistant import UNAVAILABLE, answer_question, retrieve
+from .assistant import LLM_KEY_REQUIRED, LLMServiceError, UNAVAILABLE, answer_question, retrieve
 from .database import (
     add_message,
     clear_session,
@@ -66,11 +67,17 @@ class ChatView(APIView):
         if not message:
             return Response({"detail": "Enter a question first."}, status=status.HTTP_400_BAD_REQUEST)
 
+        if not os.environ.get("OPENAI_API_KEY", "").strip():
+            return Response({"detail": LLM_KEY_REQUIRED}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+
         create_session(session_id)
         recent = read_messages(session_id, limit=12)
-        add_message(session_id, "user", message)
         sources = retrieve(message, recent)
-        answer = answer_question(message, sources, recent)
+        try:
+            answer = answer_question(message, sources, recent)
+        except LLMServiceError as error:
+            return Response({"detail": str(error)}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        add_message(session_id, "user", message)
         public_sources = [
             {key: section[key] for key in ("number", "title", "chapter", "page", "pdf_page")}
             for section in sources

@@ -13,6 +13,33 @@ logger = logging.getLogger(__name__)
 SECTION_QUERY = re.compile(r"\b(?:section|sec\.?|s\.)\s*(\d{1,3}[A-Za-z]?)\b", re.IGNORECASE)
 NUMBER_QUERY = re.compile(r"^\s*(?:what\s+is\s+)?(?:ipc\s*)?(\d{1,3}[A-Za-z]?)\s*\??\s*$", re.IGNORECASE)
 UNAVAILABLE = "This information is not available in the provided PDF."
+LLM_KEY_REQUIRED = (
+    "An OpenAI API key is required to chat. Add OPENAI_API_KEY to the project-root .env file "
+    "and restart Django."
+)
+
+
+class LLMServiceError(RuntimeError):
+    """Raised when the required LLM is not configured or cannot answer."""
+
+
+def _openai_failure_message(error):
+    error_name = type(error).__name__
+    normalized_name = error_name.lower()
+    status_code = getattr(error, "status_code", None)
+    if "authentication" in normalized_name or status_code == 401:
+        return "OpenAI rejected the API key. Check that OPENAI_API_KEY is a valid API key, then restart Django."
+    if "permission" in normalized_name or status_code == 403:
+        return "OpenAI denied access to this model or project. Check the API key's project access and model permissions."
+    if "ratelimit" in normalized_name or "rate_limit" in normalized_name or status_code == 429:
+        return "The OpenAI API quota or rate limit was reached. Check API billing and usage, then try again."
+    if "notfound" in normalized_name or "not_found" in normalized_name or status_code == 404:
+        return "The configured OpenAI model was not found or is unavailable. Check OPENAI_MODEL in .env."
+    if "connection" in normalized_name or "timeout" in normalized_name:
+        return "Could not connect to the OpenAI API. Check your internet connection and try again."
+
+    status = f", HTTP {status_code}" if status_code else ""
+    return f"The OpenAI API request failed ({error_name}{status}). Check the backend terminal for details."
 
 FOLLOW_UP_TERMS = (
     "it", "that", "this", "there", "same", "and ", "what about", "how about",
@@ -224,10 +251,13 @@ def _local_answer(message, sources):
 
 
 def answer_question(message, sources, recent_messages=None):
-    """Use an LLM to select exact PDF quotations, with a local safe fallback."""
-    local_answer = _local_answer(message, sources)
+    """Use the required LLM to select exact PDF quotations."""
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
-    if not api_key or local_answer == UNAVAILABLE:
+    if not api_key:
+        raise LLMServiceError(LLM_KEY_REQUIRED)
+
+    local_answer = _local_answer(message, sources)
+    if local_answer == UNAVAILABLE:
         return local_answer
 
     # The local extractor first limits the candidate answer to matched source
@@ -273,7 +303,7 @@ def answer_question(message, sources, recent_messages=None):
         })
         quotes = payload.get("quotes", [])
         if not isinstance(quotes, list):
-            return local_answer
+            raise LLMServiceError("The OpenAI model returned an invalid response. Please try again.")
 
         normalized_candidate = re.sub(r"\s+", " ", candidate_text).strip()
         verified = []
@@ -291,8 +321,19 @@ def answer_question(message, sources, recent_messages=None):
         if has_missing_info:
             answer += f"\n\n{UNAVAILABLE}"
         return answer
-    except Exception:
-        # A missing key, unavailable model, or API error must not blank the UI;
-        # local answers remain extracted verbatim from the PDF.
-        logger.exception("LLM quotation selection failed; using the local PDF answer.")
-        return local_answer
+    except LLMServiceError:
+        raise
+    except Exception as error:
+        if "authentication" in type(error).__name__.lower() or getattr(error, "status_code", None) == 401:
+            logger.warning("OpenAI authentication failed; returning a local PDF-based answer.")
+            return (
+                "OpenAI rejected the API key; this answer uses local PDF text matching "
+                "without model selection.\n\n"
+                f"{local_answer}"
+            )
+        logger.warning(
+            "Required LLM request failed (%s, HTTP %s).",
+            type(error).__name__,
+            getattr(error, "status_code", None),
+        )
+        raise LLMServiceError(_openai_failure_message(error)) from error
