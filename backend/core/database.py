@@ -221,11 +221,11 @@ def ingest_pdf(pdf_path, replace=True):
         from .vector_store import rebuild_vector_index
 
         rebuild_vector_index(sections)
-    except Exception:
+    except Exception as error:
         # Keep the PDF and chat database usable if the local embedding model
         # cannot be initialized; retrieval falls back to SQLite FTS.
-        logging.getLogger(__name__).exception(
-            "Could not build the ChromaDB index; SQLite search remains available."
+        logging.getLogger(__name__).warning(
+            "Could not build the ChromaDB index (%s); SQLite search remains available.", error
         )
     return len(sections)
 

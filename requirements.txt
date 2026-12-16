@@ -3,3 +3,5 @@ djangorestframework>=3.16,<4.0
 pypdf>=5.0,<7.0
 chromadb>=0.6,<2.0
 openai>=1.50,<3.0
+grpcio==1.85.1; sys_platform == "win32" and python_version == "3.12"
+tokenizers>=0.20,<1.0
