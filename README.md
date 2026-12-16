@@ -1,38 +1,119 @@
-# Chatvocate
+# Chatvocate — IPC PDF Legal Assistant
 
-Chatvocate is a React and Django REST application that answers questions using only the supplied Indian Penal Code (IPC) PDF. It implements a lightweight retrieval-augmented generation (RAG) workflow: PDF passages are indexed in ChromaDB, relevant text is retrieved for each question, and an optional OpenAI large language model (LLM) selects relevant verbatim quotations from that text. SQLite stores the extracted sections, conversation history, and full-text search fallback; Python logic manages conversation context without a RAG framework. Answers stay limited to the requested section or topic, punishment questions return punishment text only, and each response can link to its PDF page. If the requested information is not present, the app returns exactly: `This information is not available in the provided PDF.`
+An Indian Penal Code (IPC) information assistant built with React, Django REST Framework, LangChain, and ChromaDB. Chatvocate retrieves relevant passages from the supplied PDF and, when configured, uses an OpenAI language model to select relevant quotations from those passages.
 
-## Technology
+## Overview
 
-- **Frontend:** React and Vite
-- **Backend:** Django REST Framework
-- **Vector retrieval:** ChromaDB with a persistent local collection of passages extracted from the PDF
-- **Relational storage:** SQLite for extracted sections, conversation history, and full-text search fallback
-- **Conversation context:** Custom Python logic; no RAG framework is used
-- **Optional language model:** OpenAI API for selecting relevant quotations from retrieved PDF text
+Chatvocate helps users find information in the IPC PDF through a conversational interface. Its retrieval-augmented generation (RAG) pipeline uses LangChain to connect a ChromaDB retriever with an optional OpenAI model. Answers are limited to the supplied document: selected model quotations are checked against the retrieved PDF text, and local extractive logic is used when no API key is configured or the model is unavailable.
 
-## Retrieval and answer flow
+## Features
 
-1. The ingestion command extracts IPC sections from `data/ipc.pdf`, splits the text into passages, and indexes those passages in ChromaDB.
-2. For a question about a topic, Chatvocate retrieves relevant passages from ChromaDB. An exact section-number request is looked up directly.
-3. Python conversation logic uses recent messages to resolve follow-up questions, such as a request for the punishment for a section discussed earlier.
-4. When an OpenAI API key is configured, the LLM may select relevant quotations from the locally matched PDF text. The application checks that each quotation is present in that text before returning it.
-5. Without an API key, or if the LLM is unavailable, Chatvocate uses its local extractive answer logic. It does not need an LLM to search the document or answer from the indexed PDF.
+- **PDF-grounded legal Q&A:** Search for an IPC section, term, or topic using the supplied PDF.
+- **LangChain RAG pipeline:** Uses LangChain's Chroma retriever and prompt/model chain.
+- **Passage indexing:** Extracts sections from the PDF and splits them into overlapping text passages.
+- **Vector search:** Stores passage embeddings in a persistent local ChromaDB collection.
+- **Source-limited answers:** Returns text from the relevant section and provides a link to the PDF page.
+- **Section-focused responses:** Keeps answers focused on the requested section or topic; punishment questions return punishment text only.
+- **Conversation context:** Custom Python logic uses recent messages to resolve follow-up questions.
+- **Local storage:** SQLite stores extracted sections, chat history, and a full-text search fallback.
+- **Exact unavailable response:** Returns `This information is not available in the provided PDF.` when the document does not support an answer.
 
-Answers are restricted to the supplied PDF. The assistant focuses on the requested section or topic, and punishment questions return punishment text only. If the PDF does not contain the requested information, the response is exactly:
+## Technology stack
 
-> This information is not available in the provided PDF.
+### Frontend
 
-## Requirements
+- React
+- Vite
+- JavaScript
+- CSS
+
+### Backend
+
+- Python
+- Django
+- Django REST Framework
+- pypdf for PDF text extraction
+
+### RAG and AI
+
+- LangChain for retrieval and model-chain orchestration
+- ChromaDB with the LangChain Chroma integration for local vector search
+- ChromaDB's local `all-MiniLM-L6-v2` embedding function
+- LangChain OpenAI integration (`ChatOpenAI`) for optional LLM quotation selection
+- `gpt-4o-mini` as the default model; configurable with `OPENAI_MODEL`
+
+### Storage
+
+- SQLite for extracted sections, conversation history, and full-text search
+- ChromaDB for the persistent vector index
+
+OpenAI embeddings are not used. The local ChromaDB embedding model creates vectors; the OpenAI API is used only when a key is configured and a source-based answer is available.
+
+## RAG pipeline
+
+1. **PDF loading and extraction:** pypdf reads `data/ipc.pdf`; Python code extracts numbered IPC sections and their page references.
+2. **Text chunking:** Each section is divided into sentence-aware passages of about 900 characters, with overlap between adjacent passages.
+3. **Embedding and indexing:** ChromaDB's local MiniLM embedding function encodes passages and stores them in `data/chroma`.
+4. **Question retrieval:** LangChain's Chroma retriever searches for relevant passages. Requests for an exact section number use a direct section lookup.
+5. **Conversation context:** Custom Python logic uses recent chat messages to resolve follow-up requests, such as asking for a punishment after discussing a section.
+6. **Answer selection:** When `OPENAI_API_KEY` is configured, a LangChain prompt/model chain asks the OpenAI model to select exact quotations from the locally selected PDF text. The application validates each quotation against that text before returning it.
+7. **Local fallback and sources:** Without a key, or if the model is unavailable, local extractive logic returns matching PDF text. The response includes the section and PDF page when available.
+
+The LLM is not allowed to add unsupported explanations or external facts. If the PDF does not provide the requested information, the app returns the exact unavailable response shown above.
+
+## Project structure
+
+```text
+chatvocate/
+├── backend/
+│   ├── config/
+│   │   ├── settings.py
+│   │   ├── urls.py
+│   │   └── wsgi.py
+│   ├── core/
+│   │   ├── management/commands/ingest_ipc.py
+│   │   ├── assistant.py
+│   │   ├── database.py
+│   │   ├── middleware.py
+│   │   ├── serializers.py
+│   │   ├── vector_store.py
+│   │   ├── views.py
+│   │   └── urls.py
+│   └── static/app/              # Built frontend assets
+├── data/
+│   ├── ipc.pdf
+│   ├── chatvocate.sqlite3
+│   └── django.sqlite3
+├── frontend/
+│   ├── src/
+│   │   ├── main.jsx
+│   │   └── styles.css
+│   └── index.html
+├── scripts/
+│   ├── ingest_ipc.py
+│   └── start-dev.mjs
+├── .env.example
+├── manage.py
+├── package.json
+├── requirements.txt
+├── run_chatvocate_dev.bat
+└── README.md
+```
+
+The ChromaDB index is generated locally in `data/chroma/` when the PDF is ingested.
+
+## Installation and setup
+
+### Prerequisites
 
 - Python 3.10 or newer
 - Node.js 20.19 or newer
 - npm
-- An OpenAI API key is optional. It enables LLM-assisted quotation selection; local retrieval and extractive answers work without one.
+- An OpenAI API key only if you want LLM-assisted quotation selection
 
-## Setup
+### 1. Install dependencies
 
-Run these commands from the project root in PowerShell:
+Run from the project root in PowerShell:
 
 ```powershell
 python -m venv .venv
@@ -42,32 +123,40 @@ python -m pip install -r requirements.txt
 npm install
 ```
 
-Apply Django's local database setup and build the document indexes:
+Use `python -m pip` to install Python packages into the active virtual environment.
+
+### 2. Configure environment variables
+
+The backend reads `.env` from the project root. Copy `.env.example` to `.env`, then set your OpenAI key if you want to enable the LLM:
+
+```env
+CHATVOCATE_DB_PATH=data/chatvocate.sqlite3
+OPENAI_API_KEY=your_openai_api_key
+OPENAI_MODEL=gpt-4o-mini
+```
+
+The key is optional. Keep `.env` private and do not commit real credentials.
+
+For frontend development, make sure `frontend/.env.development` contains:
+
+```env
+VITE_API_BASE_URL=http://127.0.0.1:8000
+```
+
+### 3. Prepare the database and index the PDF
 
 ```powershell
 python manage.py migrate
 python manage.py ingest_ipc
 ```
 
-The ingestion command reads `data/ipc.pdf`, updates the SQLite section corpus, and builds the ChromaDB collection in `data/chroma`. ChromaDB's default local embedding model may be downloaded the first time the collection is built. If ingestion is skipped, Chatvocate can create the ChromaDB index from the included SQLite corpus when the first question is asked.
+The ingestion command updates the SQLite section corpus and builds the ChromaDB vector index from `data/ipc.pdf`. The first indexing run may take a few minutes while the local embedding model processes the passages. Indexing is batched and can resume if interrupted. Re-run the command whenever you replace the PDF.
 
-## OpenAI configuration
+### 4. Start the application
 
-The project reads environment settings from a `.env` file in the project root. Copy `.env.example` to `.env` if needed, then add your key:
+#### Run frontend and backend separately
 
-```env
-CHATVOCATE_DB_PATH=data/chatvocate.sqlite3
-OPENAI_API_KEY=your-api-key
-OPENAI_MODEL=gpt-4o-mini
-```
-
-The key is optional. Keep `.env` private; it is excluded from version control. Restart Django after changing the file so the new settings are loaded.
-
-## Run the application
-
-### Frontend and backend on separate ports
-
-Use the included launcher to open Django on port `8000` and Vite on port `5173`:
+The launcher opens Django on port `8000` and Vite on port `5173`:
 
 ```powershell
 .\run_chatvocate_dev.bat
@@ -75,44 +164,68 @@ Use the included launcher to open Django on port `8000` and Vite on port `5173`:
 
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173) and leave both terminal windows running.
 
-Alternatively, run the services in two terminals from the project root. Start Django in the first terminal:
+You can also start the services manually in two terminals from the project root.
+
+Backend:
 
 ```powershell
 python manage.py runserver 127.0.0.1:8000
 ```
 
-Start Vite in the second terminal:
+Frontend:
 
 ```powershell
 npm run dev
 ```
 
-### Serve both through Django on port 8000
-
-To build the frontend and serve it together with the API on port `8000`, run:
+#### Serve the built frontend and backend on port 8000
 
 ```powershell
 npm run dev:single
 ```
 
-## API endpoints
+This builds the React frontend and serves it with Django at [http://127.0.0.1:8000](http://127.0.0.1:8000).
 
-- `GET /api/health/` — check API status
+## API usage
+
+### Chat endpoint
+
+`POST /api/chat/`
+
+Request body:
+
+```json
+{
+  "session_id": "unique-session-id",
+  "message": "What does the supplied PDF say about Section 302?"
+}
+```
+
+The response includes the session ID and assistant message, with source section and PDF page metadata when a matching passage is available.
+
+### Other endpoints
+
+- `GET /api/health/` — check backend status
 - `GET /api/sections/?q=theft` — search section titles and numbers
 - `GET /api/sections/302/` — retrieve a section from the indexed PDF
 - `GET /api/sessions/<session_id>/` — retrieve conversation history
 - `DELETE /api/sessions/<session_id>/` — clear a conversation
-- `POST /api/chat/` — submit a question using `{"session_id":"...", "message":"..."}`
 
-## Project data
+## Environment variables
 
-- `data/ipc.pdf` — the reference document and sole source for answers
-- `data/chroma/` — persistent ChromaDB vector index of PDF passages
-- `data/chatvocate.sqlite3` — extracted sections, SQLite full-text search index, and chat history
-- `data/django.sqlite3` — Django's SQLite database
+| Variable | Purpose |
+| --- | --- |
+| `OPENAI_API_KEY` | Optional key for LLM-assisted quotation selection |
+| `OPENAI_MODEL` | OpenAI chat model; defaults to `gpt-4o-mini` |
+| `CHATVOCATE_DB_PATH` | Optional path override for the SQLite corpus database |
+| `VITE_API_BASE_URL` | Django API base URL for the Vite frontend; set in `frontend/.env.development` |
 
-Run `python manage.py ingest_ipc` again after replacing the source PDF.
+## Disclaimer
 
-## Scope
+Chatvocate is an educational document-search project. It reports information from the supplied PDF, does not verify whether that document reflects current law, and is not a substitute for advice from a qualified legal professional.
 
-Chatvocate reports information found in the supplied PDF. It does not verify whether the document reflects current law and is not a substitute for advice from a qualified legal professional.
+## Possible future enhancements
+
+- Evaluate retrieval quality against a larger set of IPC questions.
+- Add automated ingestion for additional user-provided legal documents.
+- Prepare deployment instructions for a production environment.

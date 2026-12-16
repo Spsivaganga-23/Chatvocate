@@ -1,6 +1,5 @@
 """PDF-only retrieval and quotation selection for Chatvocate."""
 
-import json
 import logging
 import os
 import re
@@ -244,35 +243,34 @@ def answer_question(message, sources, recent_messages=None):
         return local_answer
 
     try:
-        from openai import OpenAI
+        from langchain_core.output_parsers import JsonOutputParser
+        from langchain_core.prompts import ChatPromptTemplate
+        from langchain_openai import ChatOpenAI
 
-        client = OpenAI(api_key=api_key, timeout=20.0)
-        completion = client.chat.completions.create(
+        prompt = ChatPromptTemplate.from_messages([
+            (
+                "system",
+                "You select evidence from an Indian Penal Code PDF. Return a JSON object with one "
+                "key named quotes, containing an array of exact quotations copied verbatim from the "
+                "candidate text. Do not paraphrase, add explanations, use outside knowledge, or quote "
+                "anything absent from that text. Select only the requested subject; if asked for "
+                "punishment, select punishment text only. If nothing directly answers the question, "
+                "return an empty quotes array.",
+            ),
+            ("human", "Question: {question}\nCandidate text:\n{candidate_text}"),
+        ])
+        model = ChatOpenAI(
             model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+            api_key=api_key,
             temperature=0,
-            response_format={"type": "json_object"},
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You select evidence from an Indian Penal Code PDF. Return JSON with one key, "
-                        '"quotes", containing an array of exact quotations copied verbatim from the '
-                        "provided candidate text. Do not paraphrase, add explanations, use outside "
-                        "knowledge, or quote anything absent from the candidate text. Select only the "
-                        "requested subject; if the question asks for punishment, select punishment "
-                        "text only. If nothing directly answers the question, return an empty array."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        {"question": message, "candidate_text": candidate_text},
-                        ensure_ascii=False,
-                    ),
-                },
-            ],
+            timeout=20.0,
+            max_retries=1,
         )
-        payload = json.loads(completion.choices[0].message.content or "{}")
+        rag_chain = prompt | model | JsonOutputParser()
+        payload = rag_chain.invoke({
+            "question": message,
+            "candidate_text": candidate_text,
+        })
         quotes = payload.get("quotes", [])
         if not isinstance(quotes, list):
             return local_answer
