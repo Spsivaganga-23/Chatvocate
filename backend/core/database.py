@@ -217,6 +217,16 @@ def ingest_pdf(pdf_path, replace=True):
             except sqlite3.OperationalError:
                 # FTS indexing may be unavailable on system SQLite builds.
                 pass
+    try:
+        from .vector_store import rebuild_vector_index
+
+        rebuild_vector_index(sections)
+    except Exception:
+        # Keep the PDF and chat database usable if the local embedding model
+        # cannot be initialized; retrieval falls back to SQLite FTS.
+        logging.getLogger(__name__).exception(
+            "Could not build the ChromaDB index; SQLite search remains available."
+        )
     return len(sections)
 
 

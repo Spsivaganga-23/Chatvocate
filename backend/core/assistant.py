@@ -1,8 +1,14 @@
-"""Extractive answers grounded only in the supplied IPC PDF corpus."""
+"""PDF-only retrieval and quotation selection for Chatvocate."""
 
+import json
+import logging
+import os
 import re
 
 from .database import get_section, search_sections
+
+
+logger = logging.getLogger(__name__)
 
 
 SECTION_QUERY = re.compile(r"\b(?:section|sec\.?|s\.)\s*(\d{1,3}[A-Za-z]?)\b", re.IGNORECASE)
@@ -81,14 +87,28 @@ def retrieve(message, recent_messages):
         # Never silently answer a missing exact-section request with a different section.
         return [section] if section else []
 
-    results = search_sections(message, limit=4)
+    try:
+        from .vector_store import search_vector_sections
+
+        results = search_vector_sections(message, limit=4)
+    except Exception:
+        # ChromaDB is the primary retrieval store. Keep chat available if its
+        # local model/index is not yet installed or initialized.
+        logger.exception("ChromaDB retrieval failed; falling back to SQLite FTS.")
+        results = search_sections(message, limit=4)
     if not results and recent_messages:
         previous_user_text = next(
             (item.get("content", "") for item in reversed(recent_messages) if item.get("role") == "user"),
             "",
         )
         if previous_user_text:
-            results = search_sections(f"{previous_user_text} {message}", limit=4)
+            combined_query = f"{previous_user_text} {message}"
+            try:
+                from .vector_store import search_vector_sections
+
+                results = search_vector_sections(combined_query, limit=4)
+            except Exception:
+                results = search_sections(combined_query, limit=4)
     return results[:1]
 
 
@@ -205,5 +225,76 @@ def _local_answer(message, sources):
 
 
 def answer_question(message, sources, recent_messages=None):
-    """Return only verbatim source text, or the required exact fallback."""
-    return _local_answer(message, sources)
+    """Use an LLM to select exact PDF quotations, with a local safe fallback."""
+    local_answer = _local_answer(message, sources)
+    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not api_key or local_answer == UNAVAILABLE:
+        return local_answer
+
+    # The local extractor first limits the candidate answer to matched source
+    # text. The LLM can only select exact quotes from that text; its output is
+    # checked before it is returned, so it cannot introduce paraphrases.
+    parts = local_answer.split("\n\n", 1)
+    if len(parts) != 2:
+        return local_answer
+    heading, candidate_text = parts
+    has_missing_info = UNAVAILABLE in candidate_text
+    candidate_text = candidate_text.replace(UNAVAILABLE, "").strip()
+    if not candidate_text:
+        return local_answer
+
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key, timeout=20.0)
+        completion = client.chat.completions.create(
+            model=os.environ.get("OPENAI_MODEL", "gpt-4o-mini"),
+            temperature=0,
+            response_format={"type": "json_object"},
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You select evidence from an Indian Penal Code PDF. Return JSON with one key, "
+                        '"quotes", containing an array of exact quotations copied verbatim from the '
+                        "provided candidate text. Do not paraphrase, add explanations, use outside "
+                        "knowledge, or quote anything absent from the candidate text. Select only the "
+                        "requested subject; if the question asks for punishment, select punishment "
+                        "text only. If nothing directly answers the question, return an empty array."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": json.dumps(
+                        {"question": message, "candidate_text": candidate_text},
+                        ensure_ascii=False,
+                    ),
+                },
+            ],
+        )
+        payload = json.loads(completion.choices[0].message.content or "{}")
+        quotes = payload.get("quotes", [])
+        if not isinstance(quotes, list):
+            return local_answer
+
+        normalized_candidate = re.sub(r"\s+", " ", candidate_text).strip()
+        verified = []
+        for quote in quotes[:8]:
+            if not isinstance(quote, str) or not quote.strip():
+                continue
+            quote = quote.strip()
+            normalized_quote = re.sub(r"\s+", " ", quote).strip()
+            if normalized_quote in normalized_candidate and quote not in verified:
+                verified.append(quote)
+        if not verified:
+            return local_answer
+
+        answer = f"{heading}\n\n" + " ".join(verified)
+        if has_missing_info:
+            answer += f"\n\n{UNAVAILABLE}"
+        return answer
+    except Exception:
+        # A missing key, unavailable model, or API error must not blank the UI;
+        # local answers remain extracted verbatim from the PDF.
+        logger.exception("LLM quotation selection failed; using the local PDF answer.")
+        return local_answer
